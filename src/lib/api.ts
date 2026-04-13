@@ -1,44 +1,36 @@
-const API_BASE = '';
+// --- Crypto helpers ---
 
 let cachedPublicKey: CryptoKey | null = null;
-let cachedPublicKeyPem: string | null = null;
 
-/** Fetch RSA public key from server and import as CryptoKey */
 async function getPublicKey(): Promise<CryptoKey> {
   if (cachedPublicKey) return cachedPublicKey;
 
-  const res = await fetch(`${API_BASE}/api/auth/public-key`);
+  const res = await fetch('/api/auth/public-key');
   const { publicKey: pem } = await res.json();
-  cachedPublicKeyPem = pem;
 
-  const binaryDer = pemToArrayBuffer(pem);
-  cachedPublicKey = await crypto.subtle.importKey(
-    'spki',
-    binaryDer,
-    { name: 'RSA-OAEP', hash: 'SHA-256' },
-    false,
-    ['encrypt'],
-  );
-  return cachedPublicKey;
-}
-
-function pemToArrayBuffer(pem: string): ArrayBuffer {
   const b64 = pem.replace(/-----[^-]+-----/g, '').replace(/\s/g, '');
   const binary = atob(b64);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return bytes.buffer;
+
+  cachedPublicKey = await crypto.subtle.importKey(
+    'spki', bytes.buffer,
+    { name: 'RSA-OAEP', hash: 'SHA-256' },
+    false, ['encrypt'],
+  );
+  return cachedPublicKey;
 }
 
-/** Encrypt password with RSA-OAEP using server's public key */
 async function encryptPassword(password: string): Promise<string> {
   const key = await getPublicKey();
-  const encoded = new TextEncoder().encode(password);
-  const encrypted = await crypto.subtle.encrypt({ name: 'RSA-OAEP' }, key, encoded);
+  const encrypted = await crypto.subtle.encrypt(
+    { name: 'RSA-OAEP' }, key, new TextEncoder().encode(password),
+  );
   return btoa(String.fromCharCode(...new Uint8Array(encrypted)));
 }
 
 // --- Token management ---
+
 const TOKEN_KEY = 'fittrack_token';
 const USER_KEY = 'fittrack_user';
 
@@ -65,152 +57,111 @@ export function isLoggedIn(): boolean {
   return !!getToken();
 }
 
-// --- API calls ---
+// --- Core fetch wrapper ---
 
 async function authFetch(url: string, options: RequestInit = {}): Promise<Response> {
   const token = getToken();
-  return fetch(`${API_BASE}${url}`, {
-    ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...options.headers,
-    },
-  });
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...options.headers as Record<string, string>,
+  };
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  return fetch(url, { ...options, headers });
 }
+
+/** Fetch JSON with automatic error handling */
+async function api<T = any>(url: string, options?: RequestInit, errorMsg?: string): Promise<T> {
+  const res = await authFetch(url, options ?? {});
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || errorMsg || '請求失敗');
+  return data;
+}
+
+function post<T = any>(url: string, body: unknown, errorMsg?: string): Promise<T> {
+  return api(url, { method: 'POST', body: JSON.stringify(body) }, errorMsg);
+}
+
+function put<T = any>(url: string, body: unknown, errorMsg?: string): Promise<T> {
+  return api(url, { method: 'PUT', body: JSON.stringify(body) }, errorMsg);
+}
+
+function del<T = any>(url: string, errorMsg?: string): Promise<T> {
+  return api(url, { method: 'DELETE' }, errorMsg);
+}
+
+// --- Auth ---
 
 export async function login(username: string, password: string) {
   const encryptedPassword = await encryptPassword(password);
-  const res = await authFetch('/api/auth/login', {
-    method: 'POST',
-    body: JSON.stringify({ username, encryptedPassword }),
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || '登入失敗');
+  const data = await post('/api/auth/login', { username, encryptedPassword }, '登入失敗');
   setAuth(data.token, data.user);
   return data;
 }
 
 export async function register(username: string, email: string, password: string, name?: string) {
   const encryptedPassword = await encryptPassword(password);
-  const res = await authFetch('/api/auth/register', {
-    method: 'POST',
-    body: JSON.stringify({ username, email, encryptedPassword, name }),
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || '註冊失敗');
-  return data;
+  return post('/api/auth/register', { username, email, encryptedPassword, name }, '註冊失敗');
 }
 
-export async function fetchSessions() {
-  const res = await authFetch('/api/sessions');
-  if (!res.ok) throw new Error('無法取得訓練紀錄');
-  return res.json();
+// --- Sessions ---
+
+export function fetchSessions() {
+  return api('/api/sessions', undefined, '無法取得訓練紀錄');
 }
 
-export async function saveSessionToServer(session: {
-  dayId: number;
-  duration: number;
-  roundsCompleted: number;
-  completedExercises: string[];
+export function saveSessionToServer(session: {
+  dayId: number; duration: number; roundsCompleted: number; completedExercises: string[];
 }) {
-  const res = await authFetch('/api/sessions', {
-    method: 'POST',
-    body: JSON.stringify(session),
-  });
-  if (!res.ok) throw new Error('無法儲存訓練紀錄');
-  return res.json();
+  return post('/api/sessions', session, '無法儲存訓練紀錄');
 }
 
 // --- Custom Workouts ---
 
-export async function fetchCustomWorkouts() {
-  const res = await authFetch('/api/workouts');
-  if (!res.ok) throw new Error('無法取得自訂菜單');
-  return res.json();
-}
-
-export async function createCustomWorkout(workout: {
+type WorkoutPayload = {
   title: string;
   subtitle?: string;
   rounds?: number;
   restBetweenRounds?: number;
   scheduleDays?: number[];
   exercises: { name: string; target: string; reps?: string; duration?: number; description?: string }[];
-}) {
-  const res = await authFetch('/api/workouts', {
-    method: 'POST',
-    body: JSON.stringify(workout),
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || '建立失敗');
-  return data;
+};
+
+export function fetchCustomWorkouts() {
+  return api('/api/workouts', undefined, '無法取得自訂菜單');
 }
 
-export async function updateCustomWorkout(id: number, workout: {
-  title: string;
-  subtitle?: string;
-  rounds?: number;
-  restBetweenRounds?: number;
-  scheduleDays?: number[];
-  exercises: { name: string; target: string; reps?: string; duration?: number; description?: string }[];
-}) {
-  const res = await authFetch(`/api/workouts/${id}`, {
-    method: 'PUT',
-    body: JSON.stringify(workout),
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || '更新失敗');
-  return data;
+export function createCustomWorkout(workout: WorkoutPayload) {
+  return post('/api/workouts', workout, '建立失敗');
 }
 
-export async function deleteCustomWorkout(id: number) {
-  const res = await authFetch(`/api/workouts/${id}`, { method: 'DELETE' });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || '刪除失敗');
-  return data;
+export function updateCustomWorkout(id: number, workout: WorkoutPayload) {
+  return put(`/api/workouts/${id}`, workout, '更新失敗');
+}
+
+export function deleteCustomWorkout(id: number) {
+  return del(`/api/workouts/${id}`, '刪除失敗');
 }
 
 // --- Body Measurements ---
 
-export async function fetchBodyProfile() {
-  const res = await authFetch('/api/measurements/profile');
-  if (!res.ok) throw new Error('無法取得身體資料');
-  return res.json();
+export function fetchBodyProfile() {
+  return api('/api/measurements/profile', undefined, '無法取得身體資料');
 }
 
-export async function updateBodyProfile(data: { height?: number; gender?: 'male' | 'female'; birthDate?: string }) {
-  const res = await authFetch('/api/measurements/profile', {
-    method: 'PUT',
-    body: JSON.stringify(data),
-  });
-  if (!res.ok) throw new Error('更新失敗');
-  return res.json();
+export function updateBodyProfile(data: { height?: number; gender?: 'male' | 'female'; birthDate?: string }) {
+  return put('/api/measurements/profile', data, '更新失敗');
 }
 
-export async function fetchMeasurements() {
-  const res = await authFetch('/api/measurements');
-  if (!res.ok) throw new Error('無法取得測量紀錄');
-  return res.json();
+export function fetchMeasurements() {
+  return api('/api/measurements', undefined, '無法取得測量紀錄');
 }
 
-export async function saveMeasurement(data: {
-  date: string;
-  weight?: number;
-  bodyFat?: number;
-  visceralFat?: number;
-  muscleMass?: number;
+export function saveMeasurement(data: {
+  date: string; weight?: number; bodyFat?: number; visceralFat?: number; muscleMass?: number;
 }) {
-  const res = await authFetch('/api/measurements', {
-    method: 'POST',
-    body: JSON.stringify(data),
-  });
-  if (!res.ok) throw new Error('儲存失敗');
-  return res.json();
+  return post('/api/measurements', data, '儲存失敗');
 }
 
-export async function deleteMeasurement(id: number) {
-  const res = await authFetch(`/api/measurements/${id}`, { method: 'DELETE' });
-  if (!res.ok) throw new Error('刪除失敗');
-  return res.json();
+export function deleteMeasurement(id: number) {
+  return del(`/api/measurements/${id}`, '刪除失敗');
 }

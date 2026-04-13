@@ -1,26 +1,23 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { 
-  X, 
-  Play, 
-  Pause, 
-  RotateCcw, 
-  ChevronRight, 
-  CheckCircle2, 
-  Timer as TimerIcon,
-  ArrowRight,
-  Dumbbell
+import {
+  X, Play, Pause, RotateCcw, ArrowRight, Dumbbell, Timer as TimerIcon,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
-import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { WorkoutDay, WorkoutSession, Exercise } from '@/types';
+import { WorkoutDay, WorkoutSession } from '@/types';
 
 interface WorkoutModeProps {
   day: WorkoutDay;
   onCancel: () => void;
   onComplete: (session: WorkoutSession) => void;
+}
+
+function formatTime(seconds: number) {
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
 export default function WorkoutMode({ day, onCancel, onComplete }: WorkoutModeProps) {
@@ -31,52 +28,31 @@ export default function WorkoutMode({ day, onCancel, onComplete }: WorkoutModePr
   const [isActive, setIsActive] = useState(false);
   const [totalTime, setTotalTime] = useState(0);
   const [completedExercises, setCompletedExercises] = useState<string[]>([]);
-  
-  const timerRef = useRef<NodeJS.Timeout | null>(null);
-  const totalTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  const totalTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  // Use refs to avoid stale closures in timer callbacks
+  const stateRef = useRef({ currentRound, currentExerciseIndex, isResting, completedExercises, totalTime });
+  stateRef.current = { currentRound, currentExerciseIndex, isResting, completedExercises, totalTime };
 
   const currentExercise = day.exercises[currentExerciseIndex];
 
-  // Total time counter
+  // Total elapsed time counter
   useEffect(() => {
-    totalTimerRef.current = setInterval(() => {
-      setTotalTime(prev => prev + 1);
-    }, 1000);
-    return () => {
-      if (totalTimerRef.current) clearInterval(totalTimerRef.current);
-    };
+    totalTimerRef.current = setInterval(() => setTotalTime((t) => t + 1), 1000);
+    return () => { if (totalTimerRef.current) clearInterval(totalTimerRef.current); };
   }, []);
 
-  // Exercise/Rest timer
-  useEffect(() => {
-    if (isActive && timeLeft > 0) {
-      timerRef.current = setInterval(() => {
-        setTimeLeft(prev => prev - 1);
-      }, 1000);
-    } else if (timeLeft === 0 && isActive) {
-      handleTimerComplete();
-    }
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-    };
-  }, [isActive, timeLeft]);
+  const advanceToNext = useCallback(() => {
+    const { currentRound: round, currentExerciseIndex: exIdx, completedExercises: done, totalTime: elapsed } = stateRef.current;
+    const curEx = day.exercises[exIdx];
 
-  const handleTimerComplete = () => {
-    setIsActive(false);
-    if (isResting) {
-      setIsResting(false);
-      // If it was rest between rounds, we already incremented round
-    } else {
-      // If it was a timed exercise, move to next
-      handleNext();
-    }
-  };
-
-  const handleNext = () => {
-    if (currentExerciseIndex < day.exercises.length - 1) {
-      setCompletedExercises(prev => [...prev, currentExercise.id]);
-      setCurrentExerciseIndex(prev => prev + 1);
-      const nextEx = day.exercises[currentExerciseIndex + 1];
+    if (exIdx < day.exercises.length - 1) {
+      // Next exercise in same round
+      setCompletedExercises([...done, curEx.id]);
+      setCurrentExerciseIndex(exIdx + 1);
+      const nextEx = day.exercises[exIdx + 1];
       if (nextEx.duration) {
         setTimeLeft(nextEx.duration);
         setIsActive(true);
@@ -84,37 +60,69 @@ export default function WorkoutMode({ day, onCancel, onComplete }: WorkoutModePr
         setTimeLeft(0);
         setIsActive(false);
       }
+    } else if (round < day.rounds) {
+      // End of round → rest → next round
+      setCompletedExercises([...done, curEx.id]);
+      setCurrentRound(round + 1);
+      setCurrentExerciseIndex(0);
+      setIsResting(true);
+      setTimeLeft(day.restBetweenRounds);
+      setIsActive(true);
     } else {
-      // End of round
-      if (currentRound < day.rounds) {
-        setCompletedExercises(prev => [...prev, currentExercise.id]);
-        setCurrentRound(prev => prev + 1);
-        setCurrentExerciseIndex(0);
-        setIsResting(true);
-        setTimeLeft(day.restBetweenRounds);
-        setIsActive(true);
-      } else {
-        // Workout complete
-        const session: WorkoutSession = {
-          id: Date.now().toString(),
-          dayId: day.id,
-          date: new Date().toISOString(),
-          duration: totalTime,
-          roundsCompleted: currentRound,
-          completedExercises: [...completedExercises, currentExercise.id]
-        };
-        onComplete(session);
-      }
+      // Workout complete
+      onComplete({
+        id: Date.now().toString(),
+        dayId: day.id,
+        date: new Date().toISOString(),
+        duration: elapsed,
+        roundsCompleted: round,
+        completedExercises: [...done, curEx.id],
+      });
     }
-  };
+  }, [day, onComplete]);
 
-  const formatTime = (seconds: number) => {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return `${mins}:${secs.toString().padStart(2, '0')}`;
+  const handleTimerComplete = useCallback(() => {
+    setIsActive(false);
+    if (stateRef.current.isResting) {
+      setIsResting(false);
+    } else {
+      advanceToNext();
+    }
+  }, [advanceToNext]);
+
+  // Exercise / rest countdown
+  useEffect(() => {
+    if (!isActive || timeLeft <= 0) {
+      if (timerRef.current) clearInterval(timerRef.current);
+      if (isActive && timeLeft <= 0) handleTimerComplete();
+      return;
+    }
+    timerRef.current = setInterval(() => {
+      setTimeLeft((t) => {
+        if (t <= 1) {
+          if (timerRef.current) clearInterval(timerRef.current);
+          // Schedule completion on next tick to avoid setState-in-setState
+          setTimeout(handleTimerComplete, 0);
+          return 0;
+        }
+        return t - 1;
+      });
+    }, 1000);
+    return () => { if (timerRef.current) clearInterval(timerRef.current); };
+  }, [isActive, handleTimerComplete]);
+
+  const skipRest = () => { setIsResting(false); setTimeLeft(0); setIsActive(false); };
+
+  const resetTimer = () => {
+    setTimeLeft(currentExercise.duration || 0);
+    setIsActive(false);
   };
 
   const progress = ((currentRound - 1) * day.exercises.length + currentExerciseIndex + 1) / (day.rounds * day.exercises.length) * 100;
+
+  const nextLabel = currentExerciseIndex < day.exercises.length - 1
+    ? day.exercises[currentExerciseIndex + 1].name
+    : (currentRound < day.rounds ? '休息時間' : '完成訓練');
 
   return (
     <div className="fixed inset-0 bg-white z-50 flex flex-col">
@@ -123,9 +131,7 @@ export default function WorkoutMode({ day, onCancel, onComplete }: WorkoutModePr
           <span className="text-[10px] font-bold uppercase tracking-widest text-gray-400">正在訓練</span>
           <h2 className="font-bold">{day.title}</h2>
         </div>
-        <Button variant="ghost" size="icon" onClick={onCancel}>
-          <X className="w-6 h-6" />
-        </Button>
+        <Button variant="ghost" size="icon" onClick={onCancel}><X className="w-6 h-6" /></Button>
       </header>
 
       <div className="px-6 py-2">
@@ -139,13 +145,7 @@ export default function WorkoutMode({ day, onCancel, onComplete }: WorkoutModePr
       <main className="flex-1 flex flex-col items-center justify-center p-8 text-center md:flex-row md:gap-12 md:text-left">
         <AnimatePresence mode="wait">
           {isResting ? (
-            <motion.div
-              key="rest"
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 1.1 }}
-              className="space-y-6"
-            >
+            <motion.div key="rest" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 1.1 }} className="space-y-6">
               <div className="w-48 h-48 rounded-full border-8 border-green-500 flex flex-col items-center justify-center">
                 <span className="text-xs font-bold uppercase tracking-widest text-green-600">休息時間</span>
                 <span className="text-5xl font-mono font-bold">{formatTime(timeLeft)}</span>
@@ -154,21 +154,10 @@ export default function WorkoutMode({ day, onCancel, onComplete }: WorkoutModePr
                 <h3 className="text-2xl font-bold">深呼吸，準備下一輪</h3>
                 <p className="text-gray-500 mt-2">下一組：{day.exercises[0].name}</p>
               </div>
-              <Button 
-                onClick={() => { setIsResting(false); setTimeLeft(0); setIsActive(false); }}
-                className="bg-black text-white px-8 py-6 rounded-2xl font-bold"
-              >
-                跳過休息
-              </Button>
+              <Button onClick={skipRest} className="bg-black text-white px-8 py-6 rounded-2xl font-bold">跳過休息</Button>
             </motion.div>
           ) : (
-            <motion.div
-              key={currentExercise.id}
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -20 }}
-              className="w-full max-w-sm space-y-8"
-            >
+            <motion.div key={currentExercise.id} initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="w-full max-w-sm space-y-8">
               <div className="space-y-2">
                 <Badge variant="outline" className="px-3 py-1 border-black/10 text-black/60">
                   動作 {currentExerciseIndex + 1} / {day.exercises.length}
@@ -178,62 +167,15 @@ export default function WorkoutMode({ day, onCancel, onComplete }: WorkoutModePr
               </div>
 
               {currentExercise.duration ? (
-                <div className="flex flex-col items-center gap-6">
-                  <div className="relative w-56 h-56 flex items-center justify-center">
-                    <svg className="w-full h-full -rotate-90">
-                      <circle
-                        cx="112"
-                        cy="112"
-                        r="100"
-                        fill="none"
-                        stroke="#f3f4f6"
-                        strokeWidth="12"
-                      />
-                      <motion.circle
-                        cx="112"
-                        cy="112"
-                        r="100"
-                        fill="none"
-                        stroke="black"
-                        strokeWidth="12"
-                        strokeDasharray="628"
-                        animate={{ strokeDashoffset: 628 - (628 * timeLeft) / currentExercise.duration }}
-                        transition={{ duration: 1, ease: "linear" }}
-                      />
-                    </svg>
-                    <div className="absolute inset-0 flex flex-col items-center justify-center">
-                      <span className="text-5xl font-mono font-bold">{formatTime(timeLeft)}</span>
-                      <TimerIcon className="w-5 h-5 text-gray-300 mt-2" />
-                    </div>
-                  </div>
-                  
-                  <div className="flex gap-4">
-                    <Button 
-                      variant="outline" 
-                      size="icon" 
-                      className="w-14 h-14 rounded-full border-2"
-                      onClick={() => { setTimeLeft(currentExercise.duration || 0); setIsActive(false); }}
-                    >
-                      <RotateCcw className="w-6 h-6" />
-                    </Button>
-                    <Button 
-                      size="icon" 
-                      className="w-14 h-14 rounded-full bg-black text-white"
-                      onClick={() => setIsActive(!isActive)}
-                    >
-                      {isActive ? <Pause className="w-6 h-6" /> : <Play className="w-6 h-6 fill-white" />}
-                    </Button>
-                  </div>
-                </div>
+                <TimerDisplay timeLeft={timeLeft} duration={currentExercise.duration}
+                  isActive={isActive} onToggle={() => setIsActive(!isActive)} onReset={resetTimer} />
               ) : (
                 <div className="py-12">
                   <div className="w-32 h-32 bg-gray-50 rounded-full flex items-center justify-center mx-auto mb-8">
                     <Dumbbell className="w-12 h-12 text-black" />
                   </div>
-                  <Button 
-                    onClick={handleNext}
-                    className="w-full bg-black text-white py-8 rounded-3xl text-xl font-bold flex items-center justify-center gap-3 shadow-xl"
-                  >
+                  <Button onClick={advanceToNext}
+                    className="w-full bg-black text-white py-8 rounded-3xl text-xl font-bold flex items-center justify-center gap-3 shadow-xl">
                     完成此組 <ArrowRight className="w-6 h-6" />
                   </Button>
                 </div>
@@ -250,13 +192,43 @@ export default function WorkoutMode({ day, onCancel, onComplete }: WorkoutModePr
         </div>
         <div className="flex flex-col items-end">
           <span className="text-[10px] font-bold uppercase tracking-widest">下一組</span>
-          <span className="font-bold text-black truncate max-w-[150px] md:max-w-[300px]">
-            {currentExerciseIndex < day.exercises.length - 1 
-              ? day.exercises[currentExerciseIndex + 1].name 
-              : (currentRound < day.rounds ? "休息時間" : "完成訓練")}
-          </span>
+          <span className="font-bold text-black truncate max-w-[150px] md:max-w-[300px]">{nextLabel}</span>
         </div>
       </footer>
+    </div>
+  );
+}
+
+/* ── Timer circle sub-component ── */
+
+function TimerDisplay({ timeLeft, duration, isActive, onToggle, onReset }: {
+  timeLeft: number; duration: number; isActive: boolean; onToggle: () => void; onReset: () => void;
+}) {
+  const circumference = 2 * Math.PI * 100; // r=100
+  const offset = circumference - (circumference * timeLeft) / duration;
+
+  return (
+    <div className="flex flex-col items-center gap-6">
+      <div className="relative w-56 h-56 flex items-center justify-center">
+        <svg className="w-full h-full -rotate-90">
+          <circle cx="112" cy="112" r="100" fill="none" stroke="#f3f4f6" strokeWidth="12" />
+          <motion.circle cx="112" cy="112" r="100" fill="none" stroke="black" strokeWidth="12"
+            strokeDasharray={circumference} animate={{ strokeDashoffset: offset }}
+            transition={{ duration: 1, ease: 'linear' }} />
+        </svg>
+        <div className="absolute inset-0 flex flex-col items-center justify-center">
+          <span className="text-5xl font-mono font-bold">{formatTime(timeLeft)}</span>
+          <TimerIcon className="w-5 h-5 text-gray-300 mt-2" />
+        </div>
+      </div>
+      <div className="flex gap-4">
+        <Button variant="outline" size="icon" className="w-14 h-14 rounded-full border-2" onClick={onReset}>
+          <RotateCcw className="w-6 h-6" />
+        </Button>
+        <Button size="icon" className="w-14 h-14 rounded-full bg-black text-white" onClick={onToggle}>
+          {isActive ? <Pause className="w-6 h-6" /> : <Play className="w-6 h-6 fill-white" />}
+        </Button>
+      </div>
     </div>
   );
 }

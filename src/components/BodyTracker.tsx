@@ -1,11 +1,8 @@
-import { useState, useEffect } from 'react';
-import { motion } from 'motion/react';
-import {
-  Scale, Ruler, TrendingDown, TrendingUp, Minus, Plus, Trash2, User, Calendar,
-} from 'lucide-react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
+import type React from 'react';
+import { Ruler, TrendingDown, TrendingUp, Minus, Trash2, User, Calendar } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
 import {
   fetchBodyProfile, updateBodyProfile,
   fetchMeasurements, saveMeasurement, deleteMeasurement,
@@ -18,13 +15,72 @@ type Measurement = {
   visceralFat: number | null; muscleMass: number | null;
 };
 
+type MeasurementField = 'weight' | 'bodyFat' | 'visceralFat' | 'muscleMass';
+
+const INPUT_CLS = 'w-full px-3 py-2 rounded-xl border border-gray-200 bg-gray-50 text-sm focus:outline-none focus:ring-2 focus:ring-black/10';
+
+const STAT_FIELDS: { label: string; unit: string; field: MeasurementField }[] = [
+  { label: '體重', unit: 'kg', field: 'weight' },
+  { label: '體脂率', unit: '%', field: 'bodyFat' },
+  { label: '內臟脂肪', unit: '', field: 'visceralFat' },
+  { label: '肌肉含量', unit: '%', field: 'muscleMass' },
+];
+
+function calcAge(birthDate: string): number {
+  const birth = new Date(birthDate);
+  const today = new Date();
+  let age = today.getFullYear() - birth.getFullYear();
+  const m = today.getMonth() - birth.getMonth();
+  if (m < 0 || (m === 0 && today.getDate() < birth.getDate())) age--;
+  return age;
+}
+
+function getTrend(measurements: Measurement[], field: MeasurementField) {
+  if (measurements.length < 2) return null;
+  const curr = measurements[0][field];
+  const prev = measurements[1][field];
+  if (curr == null || prev == null) return null;
+  const diff = curr - prev;
+  if (Math.abs(diff) < 0.1) return { icon: Minus, color: 'text-gray-400', value: '持平' };
+  const positive = diff > 0;
+  const goodUp = field === 'muscleMass';
+  return {
+    icon: positive ? TrendingUp : TrendingDown,
+    color: (positive === goodUp) ? 'text-green-500' : 'text-red-400',
+    value: `${positive ? '+' : ''}${diff.toFixed(1)}`,
+  };
+}
+
+/* ── Reusable field component ── */
+
+function FormField({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <label className="text-xs font-bold text-gray-400 mb-1 block">{label}</label>
+      {children}
+    </div>
+  );
+}
+
+function NumericInput({ value, onChange, placeholder, step = '0.1' }: {
+  value: string; onChange: (v: string) => void; placeholder: string; step?: string;
+}) {
+  return (
+    <input type="number" step={step} value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className={INPUT_CLS} placeholder={placeholder} />
+  );
+}
+
+/* ── Main component ── */
+
 export default function BodyTracker() {
   const [profile, setProfile] = useState<BodyProfile>({ height: null, gender: null, birthDate: null });
   const [measurements, setMeasurements] = useState<Measurement[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Form state
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  // Form
+  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [weight, setWeight] = useState('');
   const [bodyFat, setBodyFat] = useState('');
   const [visceralFat, setVisceralFat] = useState('');
@@ -36,7 +92,7 @@ export default function BodyTracker() {
   const [error, setError] = useState('');
   const [showProfileEdit, setShowProfileEdit] = useState(false);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
       const [p, m] = await Promise.all([fetchBodyProfile(), fetchMeasurements()]);
       setProfile(p);
@@ -44,20 +100,24 @@ export default function BodyTracker() {
       setHeight(p.height ? String(p.height) : '');
       setGender(p.gender || '');
       setBirthDate(p.birthDate || '');
-    } catch { /* ignore */ }
+    } catch { /* offline fallback */ }
     setLoading(false);
-  };
+  }, []);
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); }, [load]);
 
   const handleSaveProfile = async () => {
     try {
       await updateBodyProfile({
         height: height ? Number(height) : undefined,
-        gender: gender as 'male' | 'female' || undefined,
+        gender: gender || undefined,
         birthDate: birthDate || undefined,
       });
-      setProfile({ height: height ? Number(height) : null, gender: gender as any || null, birthDate: birthDate || null });
+      setProfile({
+        height: height ? Number(height) : null,
+        gender: gender || null,
+        birthDate: birthDate || null,
+      });
       setShowProfileEdit(false);
     } catch (err: any) {
       setError(err.message);
@@ -80,7 +140,6 @@ export default function BodyTracker() {
         muscleMass: muscleMass ? Number(muscleMass) : undefined,
       });
       await load();
-      // Reset form values but keep date
       setWeight(''); setBodyFat(''); setVisceralFat(''); setMuscleMass('');
     } catch (err: any) {
       setError(err.message);
@@ -93,24 +152,16 @@ export default function BodyTracker() {
     if (!confirm('確定刪除此筆紀錄？')) return;
     try {
       await deleteMeasurement(id);
-      setMeasurements(prev => prev.filter(m => m.id !== id));
+      setMeasurements((prev) => prev.filter((m) => m.id !== id));
     } catch { /* ignore */ }
   };
 
-  // Trend calculation
-  const getTrend = (field: keyof Measurement) => {
-    if (measurements.length < 2) return null;
-    const curr = measurements[0][field] as number | null;
-    const prev = measurements[1][field] as number | null;
-    if (curr == null || prev == null) return null;
-    const diff = curr - prev;
-    if (Math.abs(diff) < 0.1) return { icon: Minus, color: 'text-gray-400', value: '持平' };
-    return diff > 0
-      ? { icon: TrendingUp, color: field === 'muscleMass' ? 'text-green-500' : 'text-red-400', value: `+${diff.toFixed(1)}` }
-      : { icon: TrendingDown, color: field === 'muscleMass' ? 'text-red-400' : 'text-green-500', value: diff.toFixed(1) };
-  };
+  const trends = useMemo(
+    () => Object.fromEntries(STAT_FIELDS.map((s) => [s.field, getTrend(measurements, s.field)])) as Record<MeasurementField, ReturnType<typeof getTrend>>,
+    [measurements],
+  );
 
-  const latest = measurements[0] || null;
+  const latest = measurements[0] ?? null;
 
   if (loading) return <div className="py-20 text-center text-gray-400">載入中...</div>;
 
@@ -121,7 +172,7 @@ export default function BodyTracker() {
         <p className="text-gray-500">追蹤你的身體變化</p>
       </header>
 
-      {/* Body Profile Card */}
+      {/* Body Profile */}
       <Card className="border-none shadow-sm">
         <CardContent className="p-4">
           <div className="flex items-center justify-between mb-3">
@@ -133,47 +184,37 @@ export default function BodyTracker() {
           {showProfileEdit ? (
             <div className="space-y-3">
               <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-bold text-gray-400 mb-1 block">身高 (cm)</label>
-                  <input type="number" value={height} onChange={e => setHeight(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-gray-50 text-sm focus:outline-none focus:ring-2 focus:ring-black/10"
-                    placeholder="172" />
-                </div>
-                <div>
-                  <label className="text-xs font-bold text-gray-400 mb-1 block">性別</label>
+                <FormField label="身高 (cm)">
+                  <NumericInput value={height} onChange={setHeight} placeholder="172" step="1" />
+                </FormField>
+                <FormField label="性別">
                   <div className="flex gap-2">
-                    <button onClick={() => setGender('male')}
-                      className={`flex-1 py-2 rounded-xl text-sm font-medium border transition-colors ${gender === 'male' ? 'bg-black text-white border-black' : 'bg-gray-50 text-gray-500 border-gray-200'}`}>
-                      男
-                    </button>
-                    <button onClick={() => setGender('female')}
-                      className={`flex-1 py-2 rounded-xl text-sm font-medium border transition-colors ${gender === 'female' ? 'bg-black text-white border-black' : 'bg-gray-50 text-gray-500 border-gray-200'}`}>
-                      女
-                    </button>
+                    {(['male', 'female'] as const).map((g) => (
+                      <button key={g} onClick={() => setGender(g)}
+                        className={`flex-1 py-2 rounded-xl text-sm font-medium border transition-colors ${gender === g ? 'bg-black text-white border-black' : 'bg-gray-50 text-gray-500 border-gray-200'}`}>
+                        {g === 'male' ? '男' : '女'}
+                      </button>
+                    ))}
                   </div>
-                </div>
+                </FormField>
               </div>
-              <div>
-                <label className="text-xs font-bold text-gray-400 mb-1 block">出生日期</label>
-                <input type="date" value={birthDate} onChange={e => setBirthDate(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-gray-50 text-sm focus:outline-none focus:ring-2 focus:ring-black/10" />
-              </div>
+              <FormField label="出生日期">
+                <input type="date" value={birthDate} onChange={(e) => setBirthDate(e.target.value)} className={INPUT_CLS} />
+              </FormField>
               <Button onClick={handleSaveProfile} className="w-full bg-black text-white rounded-xl">儲存</Button>
             </div>
           ) : (
             <div className="flex gap-6 flex-wrap">
-              <div className="flex items-center gap-2">
-                <Ruler className="w-4 h-4 text-gray-400" />
-                <span className="text-sm font-medium">{profile.height ? `${profile.height} cm` : '未設定'}</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <User className="w-4 h-4 text-gray-400" />
-                <span className="text-sm font-medium">{profile.gender === 'male' ? '男' : profile.gender === 'female' ? '女' : '未設定'}</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <Calendar className="w-4 h-4 text-gray-400" />
-                <span className="text-sm font-medium">{profile.birthDate ? `${calcAge(profile.birthDate)} 歲` : '未設定'}</span>
-              </div>
+              {[
+                { icon: Ruler, text: profile.height ? `${profile.height} cm` : '未設定' },
+                { icon: User, text: profile.gender === 'male' ? '男' : profile.gender === 'female' ? '女' : '未設定' },
+                { icon: Calendar, text: profile.birthDate ? `${calcAge(profile.birthDate)} 歲` : '未設定' },
+              ].map(({ icon: Icon, text }) => (
+                <div key={text} className="flex items-center gap-2">
+                  <Icon className="w-4 h-4 text-gray-400" />
+                  <span className="text-sm font-medium">{text}</span>
+                </div>
+              ))}
             </div>
           )}
         </CardContent>
@@ -182,19 +223,14 @@ export default function BodyTracker() {
       {/* Latest Stats */}
       {latest && (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          {[
-            { label: '體重', value: latest.weight, unit: 'kg', field: 'weight' as const },
-            { label: '體脂率', value: latest.bodyFat, unit: '%', field: 'bodyFat' as const },
-            { label: '內臟脂肪', value: latest.visceralFat, unit: '', field: 'visceralFat' as const },
-            { label: '肌肉含量', value: latest.muscleMass, unit: '%', field: 'muscleMass' as const },
-          ].map((item) => {
-            const trend = getTrend(item.field);
+          {STAT_FIELDS.map(({ label, unit, field }) => {
+            const trend = trends[field];
             return (
-              <Card key={item.field} className="border-none shadow-sm">
+              <Card key={field} className="border-none shadow-sm">
                 <CardContent className="p-3 text-center">
-                  <div className="text-[10px] uppercase tracking-wider text-gray-400 font-semibold mb-1">{item.label}</div>
+                  <div className="text-[10px] uppercase tracking-wider text-gray-400 font-semibold mb-1">{label}</div>
                   <div className="text-xl font-bold">
-                    {item.value != null ? `${item.value}${item.unit}` : '-'}
+                    {latest[field] != null ? `${latest[field]}${unit}` : '-'}
                   </div>
                   {trend && (
                     <div className={`flex items-center justify-center gap-1 text-xs mt-1 ${trend.color}`}>
@@ -209,40 +245,26 @@ export default function BodyTracker() {
         </div>
       )}
 
-      {/* Add Measurement Form */}
+      {/* Add Measurement */}
       <Card className="border-none shadow-md">
         <CardContent className="p-5 space-y-4">
           <h3 className="font-bold">新增測量</h3>
-          <div>
-            <label className="text-xs font-bold text-gray-400 mb-1 block">日期</label>
-            <input type="date" value={date} onChange={e => setDate(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-gray-50 text-sm focus:outline-none focus:ring-2 focus:ring-black/10" />
-          </div>
+          <FormField label="日期">
+            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={INPUT_CLS} />
+          </FormField>
           <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs font-bold text-gray-400 mb-1 block">體重 (kg)</label>
-              <input type="number" step="0.1" value={weight} onChange={e => setWeight(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-gray-50 text-sm focus:outline-none focus:ring-2 focus:ring-black/10"
-                placeholder="79.0" />
-            </div>
-            <div>
-              <label className="text-xs font-bold text-gray-400 mb-1 block">體脂率 (%)</label>
-              <input type="number" step="0.1" value={bodyFat} onChange={e => setBodyFat(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-gray-50 text-sm focus:outline-none focus:ring-2 focus:ring-black/10"
-                placeholder="26.0" />
-            </div>
-            <div>
-              <label className="text-xs font-bold text-gray-400 mb-1 block">內臟脂肪</label>
-              <input type="number" step="0.1" value={visceralFat} onChange={e => setVisceralFat(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-gray-50 text-sm focus:outline-none focus:ring-2 focus:ring-black/10"
-                placeholder="13" />
-            </div>
-            <div>
-              <label className="text-xs font-bold text-gray-400 mb-1 block">肌肉含量 (%)</label>
-              <input type="number" step="0.1" value={muscleMass} onChange={e => setMuscleMass(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-gray-50 text-sm focus:outline-none focus:ring-2 focus:ring-black/10"
-                placeholder="33.0" />
-            </div>
+            <FormField label="體重 (kg)">
+              <NumericInput value={weight} onChange={setWeight} placeholder="79.0" />
+            </FormField>
+            <FormField label="體脂率 (%)">
+              <NumericInput value={bodyFat} onChange={setBodyFat} placeholder="26.0" />
+            </FormField>
+            <FormField label="內臟脂肪">
+              <NumericInput value={visceralFat} onChange={setVisceralFat} placeholder="13" />
+            </FormField>
+            <FormField label="肌肉含量 (%)">
+              <NumericInput value={muscleMass} onChange={setMuscleMass} placeholder="33.0" />
+            </FormField>
           </div>
           {error && <div className="text-sm text-red-600 bg-red-50 px-3 py-2 rounded-lg">{error}</div>}
           <Button onClick={handleSaveMeasurement} disabled={saving} className="w-full bg-black text-white py-5 rounded-xl font-bold">
@@ -266,22 +288,12 @@ export default function BodyTracker() {
                     </Button>
                   </div>
                   <div className="grid grid-cols-4 gap-2 text-center text-xs">
-                    <div>
-                      <div className="text-gray-400">體重</div>
-                      <div className="font-bold">{m.weight != null ? `${m.weight}` : '-'}</div>
-                    </div>
-                    <div>
-                      <div className="text-gray-400">體脂</div>
-                      <div className="font-bold">{m.bodyFat != null ? `${m.bodyFat}%` : '-'}</div>
-                    </div>
-                    <div>
-                      <div className="text-gray-400">內臟</div>
-                      <div className="font-bold">{m.visceralFat != null ? `${m.visceralFat}` : '-'}</div>
-                    </div>
-                    <div>
-                      <div className="text-gray-400">肌肉</div>
-                      <div className="font-bold">{m.muscleMass != null ? `${m.muscleMass}%` : '-'}</div>
-                    </div>
+                    {STAT_FIELDS.map(({ label, unit, field }) => (
+                      <div key={field}>
+                        <div className="text-gray-400">{label.slice(0, 2)}</div>
+                        <div className="font-bold">{m[field] != null ? `${m[field]}${unit}` : '-'}</div>
+                      </div>
+                    ))}
                   </div>
                 </CardContent>
               </Card>
@@ -291,13 +303,4 @@ export default function BodyTracker() {
       )}
     </div>
   );
-}
-
-function calcAge(birthDate: string): number {
-  const birth = new Date(birthDate);
-  const today = new Date();
-  let age = today.getFullYear() - birth.getFullYear();
-  const m = today.getMonth() - birth.getMonth();
-  if (m < 0 || (m === 0 && today.getDate() < birth.getDate())) age--;
-  return age;
 }
