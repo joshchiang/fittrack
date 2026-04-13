@@ -6,6 +6,7 @@ import {
   History as HistoryIcon, 
   Utensils, 
   Settings,
+  LogOut,
   ChevronRight,
   Play,
   Calendar
@@ -14,14 +15,17 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { storage } from '@/lib/storage';
+import { isLoggedIn, clearAuth, fetchSessions, saveSessionToServer } from '@/lib/api';
 import { WorkoutSession, UserProfile } from '@/types';
 import { WORKOUT_PLAN } from '@/constants';
 import Dashboard from '@/components/Dashboard';
 import WorkoutMode from '@/components/WorkoutMode';
 import History from '@/components/History';
 import DietTips from '@/components/DietTips';
+import LoginPage from '@/components/LoginPage';
 
 export default function App() {
+  const [authenticated, setAuthenticated] = useState(isLoggedIn());
   const [activeTab, setActiveTab] = useState('home');
   const [isWorkingOut, setIsWorkingOut] = useState(false);
   const [selectedDayId, setSelectedDayId] = useState<number | null>(null);
@@ -29,9 +33,23 @@ export default function App() {
   const [profile, setProfile] = useState<UserProfile | null>(null);
 
   useEffect(() => {
-    setSessions(storage.getSessions());
+    if (!authenticated) return;
+    // Try loading from server, fallback to localStorage
+    fetchSessions()
+      .then((data) => setSessions(data))
+      .catch(() => setSessions(storage.getSessions()));
     setProfile(storage.getProfile());
-  }, []);
+  }, [authenticated]);
+
+  const handleLogout = () => {
+    clearAuth();
+    setAuthenticated(false);
+    setSessions([]);
+  };
+
+  if (!authenticated) {
+    return <LoginPage onLoginSuccess={() => setAuthenticated(true)} />;
+  }
 
   const handleStartWorkout = (dayId: number) => {
     setSelectedDayId(dayId);
@@ -40,7 +58,16 @@ export default function App() {
 
   const handleCompleteWorkout = (session: WorkoutSession) => {
     storage.saveSession(session);
-    setSessions(storage.getSessions());
+    // Also persist to server
+    saveSessionToServer({
+      dayId: session.dayId,
+      duration: session.duration,
+      roundsCompleted: session.roundsCompleted,
+      completedExercises: session.completedExercises,
+    }).catch(() => {/* offline fallback — already saved locally */});
+    fetchSessions()
+      .then((data) => setSessions(data))
+      .catch(() => setSessions(storage.getSessions()));
     setIsWorkingOut(false);
     setSelectedDayId(null);
     setActiveTab('history');
@@ -69,8 +96,8 @@ export default function App() {
             </div>
             FitTrack
           </h1>
-          <Button variant="ghost" size="icon">
-            <Settings className="w-5 h-5" />
+          <Button variant="ghost" size="icon" onClick={handleLogout}>
+            <LogOut className="w-5 h-5" />
           </Button>
         </div>
       </header>

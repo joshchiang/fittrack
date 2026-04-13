@@ -7,3 +7,6 @@ coverage/
 .env*
 !.env.example
 .kiro/
+etc/private.pem
+etc/public.pem
+.vscode/
