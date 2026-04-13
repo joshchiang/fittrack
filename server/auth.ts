@@ -7,7 +7,6 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { RowDataPacket, ResultSetHeader } from 'mysql2';
 import pool from './db';
-import { seedDefaultWorkouts } from './seed-defaults';
 
 // ── ESM __dirname ────────────────────────────────────────────────
 const __filename = fileURLToPath(import.meta.url);
@@ -94,8 +93,6 @@ router.post('/register', async (req: Request<unknown, unknown, RegisterBody>, re
       [username, email, hashed, name || null],
     );
 
-    await seedDefaultWorkouts(result.insertId);
-
     res.status(201).json({ message: '註冊成功' });
   } catch (err: any) {
     if (err.code === 'ER_DUP_ENTRY') {
@@ -136,7 +133,6 @@ router.post('/login', async (req: Request<unknown, unknown, LoginBody>, res: Res
     }
 
     const token = signToken(user.id, user.username);
-    await seedDefaultWorkouts(user.id);
 
     res.json({ token, user: { id: user.id, username: user.username } });
   } catch (err) {

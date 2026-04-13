@@ -130,6 +130,10 @@ export function fetchCustomWorkouts() {
   return api('/api/workouts', undefined, '無法取得自訂菜單');
 }
 
+export function fetchPublicWorkouts() {
+  return api('/api/public-workouts', undefined, '無法取得公用菜單');
+}
+
 export function createCustomWorkout(workout: WorkoutPayload) {
   return post('/api/workouts', workout, '建立失敗');
 }

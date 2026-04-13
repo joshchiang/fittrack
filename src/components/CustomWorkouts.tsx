@@ -3,7 +3,7 @@ import type React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Plus, Trash2, Play, Pencil, X, Save, Timer, Hash, ChevronDown, ChevronUp,
-  Download, Upload,
+  Download, Upload, Copy,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -13,6 +13,7 @@ import { createCustomWorkout, updateCustomWorkout, deleteCustomWorkout } from '@
 
 interface CustomWorkoutsProps {
   customDays: WorkoutDay[];
+  publicDays: WorkoutDay[];
   onRefresh: () => void;
   onStartWorkout: (day: WorkoutDay) => void;
 }
@@ -60,7 +61,7 @@ function downloadJson(data: unknown, filename: string) {
   URL.revokeObjectURL(url);
 }
 
-export default function CustomWorkouts({ customDays, onRefresh, onStartWorkout }: CustomWorkoutsProps) {
+export default function CustomWorkouts({ customDays, publicDays, onRefresh, onStartWorkout }: CustomWorkoutsProps) {
   const [editing, setEditing] = useState<WorkoutDay | null>(null);
   const [isNew, setIsNew] = useState(false);
 
@@ -90,9 +91,15 @@ export default function CustomWorkouts({ customDays, onRefresh, onStartWorkout }
   };
 
   const openEdit = (day: WorkoutDay) => {
-    setEditing(day);
-    setIsNew(false);
-    setTitle(day.title);
+    // 公用菜單 → 自動 fork 成新菜單
+    if (day.isPublic) {
+      setEditing(null);
+      setIsNew(true);
+    } else {
+      setEditing(day);
+      setIsNew(false);
+    }
+    setTitle(day.title + (day.isPublic ? '（自訂）' : ''));
     setSubtitle(day.subtitle);
     setRounds(day.rounds);
     setRest(day.restBetweenRounds);
@@ -311,22 +318,40 @@ export default function CustomWorkouts({ customDays, onRefresh, onStartWorkout }
           </motion.div>
         ) : (
           <motion.div key="list" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}>
-            {customDays.length === 0 ? (
-              <div className="py-20 text-center space-y-4">
-                <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto">
-                  <Plus className="w-8 h-8 text-gray-300" />
+            {/* 公用菜單 */}
+            {publicDays.length > 0 && (
+              <section className="mb-6">
+                <h3 className="text-xs font-bold uppercase tracking-widest text-gray-400 mb-3">公用模板</h3>
+                <div className="space-y-3 md:grid md:grid-cols-2 md:gap-4 md:space-y-0">
+                  {publicDays.map((day) => (
+                    <PublicWorkoutCard key={`pub-${day.id}`} day={day}
+                      onStart={() => onStartWorkout(day)}
+                      onFork={() => openEdit(day)} />
+                  ))}
                 </div>
-                <p className="text-gray-400">尚無自訂菜單，點擊右上角新增</p>
-              </div>
-            ) : (
-              <div className="space-y-3 md:grid md:grid-cols-2 md:gap-4 md:space-y-0">
-                {customDays.map((day) => (
-                  <WorkoutCard key={day.id} day={day}
-                    onStart={() => onStartWorkout(day)} onEdit={() => openEdit(day)}
-                    onExport={() => handleExportOne(day)} onDelete={() => handleDelete(day.id)} />
-                ))}
-              </div>
+              </section>
             )}
+
+            {/* 個人自訂菜單 */}
+            <section>
+              <h3 className="text-xs font-bold uppercase tracking-widest text-gray-400 mb-3">我的菜單</h3>
+              {customDays.length === 0 ? (
+                <div className="py-12 text-center space-y-4">
+                  <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto">
+                    <Plus className="w-8 h-8 text-gray-300" />
+                  </div>
+                  <p className="text-gray-400">尚無自訂菜單，點擊右上角新增</p>
+                </div>
+              ) : (
+                <div className="space-y-3 md:grid md:grid-cols-2 md:gap-4 md:space-y-0">
+                  {customDays.map((day) => (
+                    <WorkoutCard key={day.id} day={day}
+                      onStart={() => onStartWorkout(day)} onEdit={() => openEdit(day)}
+                      onExport={() => handleExportOne(day)} onDelete={() => handleDelete(day.id)} />
+                  ))}
+                </div>
+              )}
+            </section>
           </motion.div>
         )}
       </AnimatePresence>
@@ -343,6 +368,109 @@ function EditorField({ label, children }: { label: string; children: React.React
       <label className="text-xs font-bold uppercase tracking-widest text-gray-400 mb-1 block">{label}</label>
       {children}
     </div>
+  );
+}
+
+function PublicWorkoutCard({ day, onStart, onFork }: {
+  key?: React.Key;
+  day: WorkoutDay; onStart: () => void; onFork: () => void;
+}) {
+  return (
+    <Card className="border-none shadow-sm border-l-4 border-l-blue-400">
+      <CardContent className="p-4">
+        <div className="flex items-center justify-between mb-3">
+          <div>
+            <div className="font-bold flex items-center gap-2">
+              {day.title}
+              <Badge variant="outline" className="text-[9px] px-1.5 py-0 border-blue-300 text-blue-500">模板</Badge>
+            </div>
+            {day.subtitle && <div className="text-xs text-gray-500">{day.subtitle}</div>}
+          </div>
+          <Badge variant="secondary">{day.exercises.length} 動作 · {day.rounds} 輪</Badge>
+        </div>
+        {day.scheduleDays && day.scheduleDays.length > 0 && (
+          <div className="flex gap-1 mb-3">
+            {DAY_LABELS.map((label, i) => (
+              <span key={i} className={`text-[9px] font-bold w-5 h-5 rounded-md flex items-center justify-center ${
+                day.scheduleDays!.includes(i) ? 'bg-black text-white' : 'bg-gray-100 text-gray-300'
+              }`}>{label}</span>
+            ))}
+          </div>
+        )}
+        <div className="space-y-1 mb-3">
+          {day.exercises.slice(0, 3).map((ex, i) => (
+            <div key={i} className="flex items-center gap-2 text-sm text-gray-500">
+              <div className="w-1.5 h-1.5 bg-gray-300 rounded-full" />
+              <span>{ex.name}</span>
+              <span className="ml-auto font-mono text-xs opacity-60">{ex.target}</span>
+            </div>
+          ))}
+          {day.exercises.length > 3 && (
+            <div className="text-[10px] text-gray-400 uppercase tracking-widest">
+              及其他 {day.exercises.length - 3} 個動作
+            </div>
+          )}
+        </div>
+        <div className="flex gap-2">
+          <Button onClick={onStart} className="flex-1 bg-black text-white rounded-xl gap-1">
+            <Play className="w-4 h-4" /> 開始訓練
+          </Button>
+          <Button variant="outline" size="icon" onClick={onFork} title="以此模板建立自訂菜單">
+            <Copy className="w-4 h-4" />
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function WorkoutCard({ day, onStart, onEdit, onExport, onDelete }: {
+  key?: React.Key;
+  day: WorkoutDay; onStart: () => void; onEdit: () => void; onExport: () => void; onDelete: () => void;
+}) {
+  return (
+    <Card className="border-none shadow-sm">
+      <CardContent className="p-4">
+        <div className="flex items-center justify-between mb-3">
+          <div>
+            <div className="font-bold">{day.title}</div>
+            {day.subtitle && <div className="text-xs text-gray-500">{day.subtitle}</div>}
+          </div>
+          <Badge variant="secondary">{day.exercises.length} 動作 · {day.rounds} 輪</Badge>
+        </div>
+        {day.scheduleDays && day.scheduleDays.length > 0 && (
+          <div className="flex gap-1 mb-3">
+            {DAY_LABELS.map((label, i) => (
+              <span key={i} className={`text-[9px] font-bold w-5 h-5 rounded-md flex items-center justify-center ${
+                day.scheduleDays!.includes(i) ? 'bg-black text-white' : 'bg-gray-100 text-gray-300'
+              }`}>{label}</span>
+            ))}
+          </div>
+        )}
+        <div className="space-y-1 mb-3">
+          {day.exercises.slice(0, 3).map((ex, i) => (
+            <div key={i} className="flex items-center gap-2 text-sm text-gray-500">
+              <div className="w-1.5 h-1.5 bg-gray-300 rounded-full" />
+              <span>{ex.name}</span>
+              <span className="ml-auto font-mono text-xs opacity-60">{ex.target}</span>
+            </div>
+          ))}
+          {day.exercises.length > 3 && (
+            <div className="text-[10px] text-gray-400 uppercase tracking-widest">
+              及其他 {day.exercises.length - 3} 個動作
+            </div>
+          )}
+        </div>
+        <div className="flex gap-2">
+          <Button onClick={onStart} className="flex-1 bg-black text-white rounded-xl gap-1">
+            <Play className="w-4 h-4" /> 開始訓練
+          </Button>
+          <Button variant="outline" size="icon" onClick={onExport} title="匯出"><Download className="w-4 h-4" /></Button>
+          <Button variant="outline" size="icon" onClick={onEdit}><Pencil className="w-4 h-4" /></Button>
+          <Button variant="outline" size="icon" onClick={onDelete}><Trash2 className="w-4 h-4 text-red-400" /></Button>
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -394,55 +522,5 @@ function ExerciseEditor({ index, exercise, total, onUpdate, onRemove, onMove }: 
           className={EX_INPUT_CLS} placeholder="秒數（如 30）" />
       )}
     </div>
-  );
-}
-
-function WorkoutCard({ day, onStart, onEdit, onExport, onDelete }: {
-  key?: React.Key;
-  day: WorkoutDay; onStart: () => void; onEdit: () => void; onExport: () => void; onDelete: () => void;
-}) {
-  return (
-    <Card className="border-none shadow-sm">
-      <CardContent className="p-4">
-        <div className="flex items-center justify-between mb-3">
-          <div>
-            <div className="font-bold">{day.title}</div>
-            {day.subtitle && <div className="text-xs text-gray-500">{day.subtitle}</div>}
-          </div>
-          <Badge variant="secondary">{day.exercises.length} 動作 · {day.rounds} 輪</Badge>
-        </div>
-        {day.scheduleDays && day.scheduleDays.length > 0 && (
-          <div className="flex gap-1 mb-3">
-            {DAY_LABELS.map((label, i) => (
-              <span key={i} className={`text-[9px] font-bold w-5 h-5 rounded-md flex items-center justify-center ${
-                day.scheduleDays!.includes(i) ? 'bg-black text-white' : 'bg-gray-100 text-gray-300'
-              }`}>{label}</span>
-            ))}
-          </div>
-        )}
-        <div className="space-y-1 mb-3">
-          {day.exercises.slice(0, 3).map((ex, i) => (
-            <div key={i} className="flex items-center gap-2 text-sm text-gray-500">
-              <div className="w-1.5 h-1.5 bg-gray-300 rounded-full" />
-              <span>{ex.name}</span>
-              <span className="ml-auto font-mono text-xs opacity-60">{ex.target}</span>
-            </div>
-          ))}
-          {day.exercises.length > 3 && (
-            <div className="text-[10px] text-gray-400 uppercase tracking-widest">
-              及其他 {day.exercises.length - 3} 個動作
-            </div>
-          )}
-        </div>
-        <div className="flex gap-2">
-          <Button onClick={onStart} className="flex-1 bg-black text-white rounded-xl gap-1">
-            <Play className="w-4 h-4" /> 開始訓練
-          </Button>
-          <Button variant="outline" size="icon" onClick={onExport} title="匯出"><Download className="w-4 h-4" /></Button>
-          <Button variant="outline" size="icon" onClick={onEdit}><Pencil className="w-4 h-4" /></Button>
-          <Button variant="outline" size="icon" onClick={onDelete}><Trash2 className="w-4 h-4 text-red-400" /></Button>
-        </div>
-      </CardContent>
-    </Card>
   );
 }

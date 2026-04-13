@@ -15,6 +15,7 @@ export type WorkoutDay = {
   rounds: number;
   restBetweenRounds: number; // in seconds
   scheduleDays?: number[]; // weekday numbers: 0=Sun, 1=Mon, ..., 6=Sat
+  isPublic?: boolean; // true = 公用模板，不可直接編輯/刪除
 };
 
 export type WorkoutSession = {
