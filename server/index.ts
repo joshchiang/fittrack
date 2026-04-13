@@ -1,25 +1,13 @@
 import express from 'express';
-import cors from 'cors';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import dotenv from 'dotenv';
-import authRouter from './auth';
-import sessionsRouter from './sessions';
-
-dotenv.config();
+import { createApp } from './app';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const app = express();
-const PORT = Number(process.env.API_PORT) || 3001;
-
-app.use(cors({ origin: process.env.CORS_ORIGIN || 'http://localhost:3000', credentials: true }));
-app.use(express.json());
-
-// API Routes
-app.use('/api/auth', authRouter);
-app.use('/api/sessions', sessionsRouter);
+const app = createApp();
+const PORT = Number(process.env.PORT) || 3000;
 
 // Production: serve Vite build output
 const distPath = path.resolve(__dirname, '../dist');

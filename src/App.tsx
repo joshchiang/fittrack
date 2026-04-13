@@ -15,14 +15,15 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { storage } from '@/lib/storage';
-import { isLoggedIn, clearAuth, fetchSessions, saveSessionToServer } from '@/lib/api';
-import { WorkoutSession, UserProfile } from '@/types';
+import { isLoggedIn, clearAuth, fetchSessions, saveSessionToServer, fetchCustomWorkouts } from '@/lib/api';
+import { WorkoutSession, UserProfile, WorkoutDay } from '@/types';
 import { WORKOUT_PLAN } from '@/constants';
 import Dashboard from '@/components/Dashboard';
 import WorkoutMode from '@/components/WorkoutMode';
 import History from '@/components/History';
 import DietTips from '@/components/DietTips';
 import LoginPage from '@/components/LoginPage';
+import CustomWorkouts from '@/components/CustomWorkouts';
 
 export default function App() {
   const [authenticated, setAuthenticated] = useState(isLoggedIn());
@@ -30,14 +31,21 @@ export default function App() {
   const [isWorkingOut, setIsWorkingOut] = useState(false);
   const [selectedDayId, setSelectedDayId] = useState<number | null>(null);
   const [sessions, setSessions] = useState<WorkoutSession[]>([]);
+  const [customDays, setCustomDays] = useState<WorkoutDay[]>([]);
   const [profile, setProfile] = useState<UserProfile | null>(null);
+
+  const loadCustomWorkouts = () => {
+    fetchCustomWorkouts()
+      .then((data) => setCustomDays(data))
+      .catch(() => setCustomDays([]));
+  };
 
   useEffect(() => {
     if (!authenticated) return;
-    // Try loading from server, fallback to localStorage
     fetchSessions()
       .then((data) => setSessions(data))
       .catch(() => setSessions(storage.getSessions()));
+    loadCustomWorkouts();
     setProfile(storage.getProfile());
   }, [authenticated]);
 
@@ -53,6 +61,11 @@ export default function App() {
 
   const handleStartWorkout = (dayId: number) => {
     setSelectedDayId(dayId);
+    setIsWorkingOut(true);
+  };
+
+  const handleStartCustomWorkout = (day: WorkoutDay) => {
+    setSelectedDayId(day.id);
     setIsWorkingOut(true);
   };
 
@@ -74,7 +87,8 @@ export default function App() {
   };
 
   if (isWorkingOut && selectedDayId !== null) {
-    const day = WORKOUT_PLAN.find(d => d.id === selectedDayId);
+    const day = WORKOUT_PLAN.find(d => d.id === selectedDayId)
+      || customDays.find(d => d.id === selectedDayId);
     if (day) {
       return (
         <WorkoutMode 
@@ -136,6 +150,21 @@ export default function App() {
               <DietTips />
             </motion.div>
           )}
+
+          {activeTab === 'custom' && (
+            <motion.div
+              key="custom"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+            >
+              <CustomWorkouts
+                customDays={customDays}
+                onRefresh={loadCustomWorkouts}
+                onStartWorkout={handleStartCustomWorkout}
+              />
+            </motion.div>
+          )}
         </AnimatePresence>
       </main>
 
@@ -152,6 +181,12 @@ export default function App() {
             onClick={() => setActiveTab('history')}
             icon={<HistoryIcon className="w-6 h-6" />}
             label="紀錄"
+          />
+          <NavButton 
+            active={activeTab === 'custom'} 
+            onClick={() => setActiveTab('custom')}
+            icon={<Dumbbell className="w-6 h-6" />}
+            label="自訂"
           />
           <NavButton 
             active={activeTab === 'diet'} 

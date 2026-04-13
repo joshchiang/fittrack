@@ -1,4 +1,4 @@
-const API_BASE = import.meta.env.VITE_API_URL || '';
+const API_BASE = '';
 
 let cachedPublicKey: CryptoKey | null = null;
 let cachedPublicKeyPem: string | null = null;
@@ -120,4 +120,51 @@ export async function saveSessionToServer(session: {
   });
   if (!res.ok) throw new Error('無法儲存訓練紀錄');
   return res.json();
+}
+
+// --- Custom Workouts ---
+
+export async function fetchCustomWorkouts() {
+  const res = await authFetch('/api/workouts');
+  if (!res.ok) throw new Error('無法取得自訂菜單');
+  return res.json();
+}
+
+export async function createCustomWorkout(workout: {
+  title: string;
+  subtitle?: string;
+  rounds?: number;
+  restBetweenRounds?: number;
+  exercises: { name: string; target: string; reps?: string; duration?: number; description?: string }[];
+}) {
+  const res = await authFetch('/api/workouts', {
+    method: 'POST',
+    body: JSON.stringify(workout),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || '建立失敗');
+  return data;
+}
+
+export async function updateCustomWorkout(id: number, workout: {
+  title: string;
+  subtitle?: string;
+  rounds?: number;
+  restBetweenRounds?: number;
+  exercises: { name: string; target: string; reps?: string; duration?: number; description?: string }[];
+}) {
+  const res = await authFetch(`/api/workouts/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify(workout),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || '更新失敗');
+  return data;
+}
+
+export async function deleteCustomWorkout(id: number) {
+  const res = await authFetch(`/api/workouts/${id}`, { method: 'DELETE' });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || '刪除失敗');
+  return data;
 }
