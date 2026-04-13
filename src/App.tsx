@@ -5,25 +5,20 @@ import {
   Dumbbell, 
   History as HistoryIcon, 
   Utensils, 
-  Settings,
   LogOut,
-  ChevronRight,
-  Play,
-  Calendar
+  Scale,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { storage } from '@/lib/storage';
 import { isLoggedIn, clearAuth, fetchSessions, saveSessionToServer, fetchCustomWorkouts } from '@/lib/api';
 import { WorkoutSession, UserProfile, WorkoutDay } from '@/types';
-import { WORKOUT_PLAN } from '@/constants';
 import Dashboard from '@/components/Dashboard';
 import WorkoutMode from '@/components/WorkoutMode';
 import History from '@/components/History';
 import DietTips from '@/components/DietTips';
 import LoginPage from '@/components/LoginPage';
 import CustomWorkouts from '@/components/CustomWorkouts';
+import BodyTracker from '@/components/BodyTracker';
 
 export default function App() {
   const [authenticated, setAuthenticated] = useState(isLoggedIn());
@@ -59,12 +54,7 @@ export default function App() {
     return <LoginPage onLoginSuccess={() => setAuthenticated(true)} />;
   }
 
-  const handleStartWorkout = (dayId: number) => {
-    setSelectedDayId(dayId);
-    setIsWorkingOut(true);
-  };
-
-  const handleStartCustomWorkout = (day: WorkoutDay) => {
+  const handleStartWorkout = (day: WorkoutDay) => {
     setSelectedDayId(day.id);
     setIsWorkingOut(true);
   };
@@ -87,8 +77,7 @@ export default function App() {
   };
 
   if (isWorkingOut && selectedDayId !== null) {
-    const day = WORKOUT_PLAN.find(d => d.id === selectedDayId)
-      || customDays.find(d => d.id === selectedDayId);
+    const day = customDays.find(d => d.id === selectedDayId);
     if (day) {
       return (
         <WorkoutMode 
@@ -125,7 +114,7 @@ export default function App() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -10 }}
             >
-              <Dashboard onStartWorkout={handleStartWorkout} sessions={sessions} />
+              <Dashboard onStartWorkout={handleStartWorkout} onNavigateToCustom={() => setActiveTab('custom')} sessions={sessions} workoutDays={customDays} />
             </motion.div>
           )}
 
@@ -136,7 +125,7 @@ export default function App() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -10 }}
             >
-              <History sessions={sessions} />
+              <History sessions={sessions} workoutDays={customDays} />
             </motion.div>
           )}
 
@@ -161,8 +150,19 @@ export default function App() {
               <CustomWorkouts
                 customDays={customDays}
                 onRefresh={loadCustomWorkouts}
-                onStartWorkout={handleStartCustomWorkout}
+                onStartWorkout={handleStartWorkout}
               />
+            </motion.div>
+          )}
+
+          {activeTab === 'body' && (
+            <motion.div
+              key="body"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+            >
+              <BodyTracker />
             </motion.div>
           )}
         </AnimatePresence>
@@ -187,6 +187,12 @@ export default function App() {
             onClick={() => setActiveTab('custom')}
             icon={<Dumbbell className="w-6 h-6" />}
             label="自訂"
+          />
+          <NavButton 
+            active={activeTab === 'body'} 
+            onClick={() => setActiveTab('body')}
+            icon={<Scale className="w-6 h-6" />}
+            label="測量"
           />
           <NavButton 
             active={activeTab === 'diet'} 

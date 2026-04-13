@@ -9,7 +9,7 @@ const router = Router();
 router.get('/', requireAuth, async (req: AuthRequest, res: Response) => {
   try {
     const [days] = await pool.execute<RowDataPacket[]>(
-      'SELECT id, title, subtitle, rounds, rest_between_rounds, sort_order FROM custom_workout_days WHERE user_id = ? ORDER BY sort_order',
+      'SELECT id, title, subtitle, rounds, rest_between_rounds, sort_order, schedule_days FROM custom_workout_days WHERE user_id = ? ORDER BY sort_order',
       [req.userId],
     );
 
@@ -26,6 +26,7 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response) => {
         rounds: day.rounds,
         restBetweenRounds: day.rest_between_rounds,
         sortOrder: day.sort_order,
+        scheduleDays: day.schedule_days ? (typeof day.schedule_days === 'string' ? JSON.parse(day.schedule_days) : day.schedule_days) : undefined,
         exercises: exercises.map((e) => ({
           id: String(e.id),
           name: e.name,
@@ -47,7 +48,7 @@ router.get('/', requireAuth, async (req: AuthRequest, res: Response) => {
 // Create a new custom workout day
 router.post('/', requireAuth, async (req: AuthRequest, res: Response) => {
   try {
-    const { title, subtitle, rounds, restBetweenRounds, exercises } = req.body;
+    const { title, subtitle, rounds, restBetweenRounds, exercises, scheduleDays } = req.body;
 
     if (!title || !exercises || !Array.isArray(exercises) || exercises.length === 0) {
       res.status(400).json({ error: '請提供標題和至少一個動作' });
@@ -62,8 +63,8 @@ router.post('/', requireAuth, async (req: AuthRequest, res: Response) => {
     const nextOrder = maxRows[0].next_order;
 
     const [dayResult] = await pool.execute<ResultSetHeader>(
-      'INSERT INTO custom_workout_days (user_id, title, subtitle, rounds, rest_between_rounds, sort_order) VALUES (?, ?, ?, ?, ?, ?)',
-      [req.userId, title, subtitle || '', rounds || 4, restBetweenRounds || 60, nextOrder],
+      'INSERT INTO custom_workout_days (user_id, title, subtitle, rounds, rest_between_rounds, sort_order, schedule_days) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [req.userId, title, subtitle || '', rounds || 4, restBetweenRounds || 60, nextOrder, scheduleDays ? JSON.stringify(scheduleDays) : null],
     );
     const dayId = dayResult.insertId;
 
@@ -87,7 +88,7 @@ router.post('/', requireAuth, async (req: AuthRequest, res: Response) => {
 router.put('/:id', requireAuth, async (req: AuthRequest, res: Response) => {
   try {
     const dayId = Number(req.params.id);
-    const { title, subtitle, rounds, restBetweenRounds, exercises } = req.body;
+    const { title, subtitle, rounds, restBetweenRounds, exercises, scheduleDays } = req.body;
 
     // Verify ownership
     const [owned] = await pool.execute<RowDataPacket[]>(
@@ -100,8 +101,8 @@ router.put('/:id', requireAuth, async (req: AuthRequest, res: Response) => {
     }
 
     await pool.execute(
-      'UPDATE custom_workout_days SET title = ?, subtitle = ?, rounds = ?, rest_between_rounds = ? WHERE id = ?',
-      [title, subtitle || '', rounds || 4, restBetweenRounds || 60, dayId],
+      'UPDATE custom_workout_days SET title = ?, subtitle = ?, rounds = ?, rest_between_rounds = ?, schedule_days = ? WHERE id = ?',
+      [title, subtitle || '', rounds || 4, restBetweenRounds || 60, scheduleDays ? JSON.stringify(scheduleDays) : null, dayId],
     );
 
     // Replace exercises: delete old, insert new

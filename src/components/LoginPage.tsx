@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type React from 'react';
 import { motion } from 'motion/react';
 import { Dumbbell, Eye, EyeOff, LogIn, UserPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';

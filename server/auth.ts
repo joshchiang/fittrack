@@ -5,56 +5,79 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { RowDataPacket, ResultSetHeader } from 'mysql2';
 import pool from './db';
-import { RowDataPacket } from 'mysql2';
+import { seedDefaultWorkouts } from './seed-defaults';
 
-const router = Router();
-
-// ESM __dirname equivalent
+// ── ESM __dirname ────────────────────────────────────────────────
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Load RSA keys
+// ── RSA Keys & Config ───────────────────────────────────────────
 const PRIVATE_KEY = fs.readFileSync(path.resolve(__dirname, '../etc/private.pem'), 'utf-8');
 const PUBLIC_KEY = fs.readFileSync(path.resolve(__dirname, '../etc/public.pem'), 'utf-8');
-
+const BCRYPT_ROUNDS = 12;
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '24h';
 
-// --- Helpers ---
-
-/** Decrypt RSA-OAEP encrypted password from client */
-function decryptPassword(encryptedBase64: string): string {
-  const buffer = Buffer.from(encryptedBase64, 'base64');
-  const decrypted = crypto.privateDecrypt(
-    {
-      key: PRIVATE_KEY,
-      padding: crypto.constants.RSA_PKCS1_OAEP_PADDING,
-      oaepHash: 'sha256',
-    },
-    buffer,
-  );
-  return decrypted.toString('utf-8');
+// ── Request Body Types ──────────────────────────────────────────
+interface RegisterBody {
+  username: string;
+  email: string;
+  encryptedPassword: string;
+  name?: string;
 }
 
-/** SHA-256 hash of plaintext password before bcrypt */
+interface LoginBody {
+  username: string;
+  encryptedPassword: string;
+}
+
+// ── Crypto Helpers ──────────────────────────────────────────────
+
+/** 解密前端 RSA-OAEP 加密的密碼 */
+function decryptPassword(encryptedBase64: string): string {
+  const buffer = Buffer.from(encryptedBase64, 'base64');
+  return crypto
+    .privateDecrypt(
+      { key: PRIVATE_KEY, padding: crypto.constants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256' },
+      buffer,
+    )
+    .toString('utf-8');
+}
+
+/** 密碼先做 SHA-256 再交給 bcrypt（避免超長密碼問題） */
 function sha256(input: string): string {
   return crypto.createHash('sha256').update(input).digest('hex');
 }
 
+/** 將明文密碼經 SHA-256 + bcrypt 雜湊 */
+async function hashPassword(plain: string): Promise<string> {
+  return bcrypt.hash(sha256(plain), BCRYPT_ROUNDS);
+}
+
+/** 驗證明文密碼是否與 bcrypt 雜湊匹配 */
+async function verifyPassword(plain: string, hash: string): Promise<boolean> {
+  return bcrypt.compare(sha256(plain), hash);
+}
+
+/** 簽發 JWT */
 function signToken(userId: number, username: string): string {
   return jwt.sign({ sub: userId, username }, PRIVATE_KEY, {
     algorithm: 'RS256',
-    expiresIn: JWT_EXPIRES_IN as string,
+    expiresIn: JWT_EXPIRES_IN,
   } as jwt.SignOptions);
 }
 
-// --- Public key endpoint (for client-side RSA-OAEP encryption) ---
+// ── Routes ──────────────────────────────────────────────────────
+const router = Router();
+
+/** 取得 RSA 公鑰（供前端加密密碼） */
 router.get('/public-key', (_req: Request, res: Response) => {
   res.json({ publicKey: PUBLIC_KEY });
 });
 
-// --- Register ---
-router.post('/register', async (req: Request, res: Response) => {
+/** 註冊 */
+router.post('/register', async (req: Request<unknown, unknown, RegisterBody>, res: Response) => {
   try {
     const { username, email, encryptedPassword, name } = req.body;
 
@@ -63,15 +86,15 @@ router.post('/register', async (req: Request, res: Response) => {
       return;
     }
 
-    // Decrypt → SHA-256 → bcrypt
-    const plainPassword = decryptPassword(encryptedPassword);
-    const sha256Hash = sha256(plainPassword);
-    const bcryptHash = await bcrypt.hash(sha256Hash, 12);
+    const plain = decryptPassword(encryptedPassword);
+    const hashed = await hashPassword(plain);
 
-    await pool.execute(
+    const [result] = await pool.execute<ResultSetHeader>(
       'INSERT INTO users (username, email, password, name) VALUES (?, ?, ?, ?)',
-      [username, email, bcryptHash, name || null],
+      [username, email, hashed, name || null],
     );
+
+    await seedDefaultWorkouts(result.insertId);
 
     res.status(201).json({ message: '註冊成功' });
   } catch (err: any) {
@@ -84,8 +107,8 @@ router.post('/register', async (req: Request, res: Response) => {
   }
 });
 
-// --- Login ---
-router.post('/login', async (req: Request, res: Response) => {
+/** 登入 */
+router.post('/login', async (req: Request<unknown, unknown, LoginBody>, res: Response) => {
   try {
     const { username, encryptedPassword } = req.body;
 
@@ -105,16 +128,16 @@ router.post('/login', async (req: Request, res: Response) => {
     }
 
     const user = rows[0];
-    const plainPassword = decryptPassword(encryptedPassword);
-    const sha256Hash = sha256(plainPassword);
-    const valid = await bcrypt.compare(sha256Hash, user.password);
+    const plain = decryptPassword(encryptedPassword);
 
-    if (!valid) {
+    if (!(await verifyPassword(plain, user.password))) {
       res.status(401).json({ error: '帳號或密碼錯誤' });
       return;
     }
 
     const token = signToken(user.id, user.username);
+    await seedDefaultWorkouts(user.id);
+
     res.json({ token, user: { id: user.id, username: user.username } });
   } catch (err) {
     console.error('Login error:', err);
@@ -122,5 +145,4 @@ router.post('/login', async (req: Request, res: Response) => {
   }
 });
 
-export { PUBLIC_KEY };
 export default router;

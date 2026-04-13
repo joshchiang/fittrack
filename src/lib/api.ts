@@ -135,6 +135,7 @@ export async function createCustomWorkout(workout: {
   subtitle?: string;
   rounds?: number;
   restBetweenRounds?: number;
+  scheduleDays?: number[];
   exercises: { name: string; target: string; reps?: string; duration?: number; description?: string }[];
 }) {
   const res = await authFetch('/api/workouts', {
@@ -151,6 +152,7 @@ export async function updateCustomWorkout(id: number, workout: {
   subtitle?: string;
   rounds?: number;
   restBetweenRounds?: number;
+  scheduleDays?: number[];
   exercises: { name: string; target: string; reps?: string; duration?: number; description?: string }[];
 }) {
   const res = await authFetch(`/api/workouts/${id}`, {
@@ -167,4 +169,48 @@ export async function deleteCustomWorkout(id: number) {
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || '刪除失敗');
   return data;
+}
+
+// --- Body Measurements ---
+
+export async function fetchBodyProfile() {
+  const res = await authFetch('/api/measurements/profile');
+  if (!res.ok) throw new Error('無法取得身體資料');
+  return res.json();
+}
+
+export async function updateBodyProfile(data: { height?: number; gender?: 'male' | 'female'; birthDate?: string }) {
+  const res = await authFetch('/api/measurements/profile', {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) throw new Error('更新失敗');
+  return res.json();
+}
+
+export async function fetchMeasurements() {
+  const res = await authFetch('/api/measurements');
+  if (!res.ok) throw new Error('無法取得測量紀錄');
+  return res.json();
+}
+
+export async function saveMeasurement(data: {
+  date: string;
+  weight?: number;
+  bodyFat?: number;
+  visceralFat?: number;
+  muscleMass?: number;
+}) {
+  const res = await authFetch('/api/measurements', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) throw new Error('儲存失敗');
+  return res.json();
+}
+
+export async function deleteMeasurement(id: number) {
+  const res = await authFetch(`/api/measurements/${id}`, { method: 'DELETE' });
+  if (!res.ok) throw new Error('刪除失敗');
+  return res.json();
 }

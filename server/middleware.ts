@@ -24,7 +24,7 @@ export function requireAuth(req: AuthRequest, res: Response, next: NextFunction)
 
   try {
     const token = header.slice(7);
-    const payload = jwt.verify(token, PUBLIC_KEY, { algorithms: ['RS256'] }) as {
+    const payload = jwt.verify(token, PUBLIC_KEY, { algorithms: ['RS256'] }) as unknown as {
       sub: number;
       username: string;
     };

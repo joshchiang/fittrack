@@ -1,4 +1,5 @@
 import { useState, useRef } from 'react';
+import type React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Plus, Trash2, GripVertical, Play, Pencil, X, Save, Timer, Hash, ChevronDown, ChevronUp,
@@ -37,6 +38,7 @@ export default function CustomWorkouts({ customDays, onRefresh, onStartWorkout }
   const [subtitle, setSubtitle] = useState('');
   const [rounds, setRounds] = useState(4);
   const [rest, setRest] = useState(60);
+  const [scheduleDays, setScheduleDays] = useState<number[]>([]);
   const [exercises, setExercises] = useState<ExerciseForm[]>([emptyExercise()]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -48,6 +50,7 @@ export default function CustomWorkouts({ customDays, onRefresh, onStartWorkout }
     setSubtitle('');
     setRounds(4);
     setRest(60);
+    setScheduleDays([]);
     setExercises([emptyExercise()]);
     setError('');
   };
@@ -59,6 +62,7 @@ export default function CustomWorkouts({ customDays, onRefresh, onStartWorkout }
     setSubtitle(day.subtitle);
     setRounds(day.rounds);
     setRest(day.restBetweenRounds);
+    setScheduleDays(day.scheduleDays || []);
     setExercises(
       day.exercises.map((e) => ({
         name: e.name,
@@ -105,6 +109,7 @@ export default function CustomWorkouts({ customDays, onRefresh, onStartWorkout }
       subtitle: subtitle.trim(),
       rounds,
       restBetweenRounds: rest,
+      scheduleDays: scheduleDays.length > 0 ? scheduleDays : undefined,
       exercises: validExercises.map((e) => ({
         name: e.name.trim(),
         target: e.target.trim(),
@@ -144,6 +149,7 @@ export default function CustomWorkouts({ customDays, onRefresh, onStartWorkout }
       subtitle: day.subtitle,
       rounds: day.rounds,
       restBetweenRounds: day.restBetweenRounds,
+      ...(day.scheduleDays?.length ? { scheduleDays: day.scheduleDays } : {}),
       exercises: day.exercises.map((e) => ({
         name: e.name,
         target: e.target,
@@ -160,6 +166,7 @@ export default function CustomWorkouts({ customDays, onRefresh, onStartWorkout }
       subtitle: day.subtitle,
       rounds: day.rounds,
       restBetweenRounds: day.restBetweenRounds,
+      ...(day.scheduleDays?.length ? { scheduleDays: day.scheduleDays } : {}),
       exercises: day.exercises.map((e) => ({
         name: e.name,
         target: e.target,
@@ -210,6 +217,7 @@ export default function CustomWorkouts({ customDays, onRefresh, onStartWorkout }
           subtitle: item.subtitle || '',
           rounds: item.rounds || 4,
           restBetweenRounds: item.restBetweenRounds || 60,
+          scheduleDays: item.scheduleDays || undefined,
           exercises: item.exercises.map((ex: any) => ({
             name: ex.name,
             target: ex.target,
@@ -297,6 +305,32 @@ export default function CustomWorkouts({ customDays, onRefresh, onStartWorkout }
                       <input type="number" min={0} max={300} step={10} value={rest} onChange={(e) => setRest(Number(e.target.value))}
                         className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-gray-50 text-sm focus:outline-none focus:ring-2 focus:ring-black/10" />
                     </div>
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-bold uppercase tracking-widest text-gray-400 mb-2 block">訓練時間安排</label>
+                    <div className="flex gap-2">
+                      {['日', '一', '二', '三', '四', '五', '六'].map((label, i) => {
+                        const active = scheduleDays.includes(i);
+                        return (
+                          <button
+                            key={i}
+                            type="button"
+                            onClick={() => setScheduleDays((prev) =>
+                              active ? prev.filter((d) => d !== i) : [...prev, i].sort()
+                            )}
+                            className={`flex-1 aspect-square rounded-xl flex items-center justify-center text-xs font-bold border transition-colors ${
+                              active
+                                ? 'bg-black text-white border-black'
+                                : 'bg-gray-50 text-gray-400 border-gray-200 hover:border-gray-300'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <p className="text-[10px] text-gray-400 mt-1">選擇每週訓練日，會同步顯示在首頁課表</p>
                   </div>
                 </div>
 
@@ -395,6 +429,15 @@ export default function CustomWorkouts({ customDays, onRefresh, onStartWorkout }
                         </div>
                         <Badge variant="secondary">{day.exercises.length} 動作 · {day.rounds} 輪</Badge>
                       </div>
+                      {day.scheduleDays && day.scheduleDays.length > 0 && (
+                        <div className="flex gap-1 mb-3">
+                          {['日','一','二','三','四','五','六'].map((label, i) => (
+                            <span key={i} className={`text-[9px] font-bold w-5 h-5 rounded-md flex items-center justify-center ${
+                              day.scheduleDays!.includes(i) ? 'bg-black text-white' : 'bg-gray-100 text-gray-300'
+                            }`}>{label}</span>
+                          ))}
+                        </div>
+                      )}
                       <div className="space-y-1 mb-3">
                         {day.exercises.slice(0, 3).map((ex, i) => (
                           <div key={i} className="flex items-center gap-2 text-sm text-gray-500">

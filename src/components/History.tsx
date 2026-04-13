@@ -1,14 +1,14 @@
 import { format } from 'date-fns';
 import { Trophy, Calendar, Clock, ChevronRight } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
-import { WorkoutSession } from '@/types';
-import { WORKOUT_PLAN } from '@/constants';
+import { WorkoutSession, WorkoutDay } from '@/types';
 
 interface HistoryProps {
   sessions: WorkoutSession[];
+  workoutDays: WorkoutDay[];
 }
 
-export default function History({ sessions }: HistoryProps) {
+export default function History({ sessions, workoutDays }: HistoryProps) {
   const sortedSessions = [...sessions].sort((a, b) => 
     new Date(b.date).getTime() - new Date(a.date).getTime()
   );
@@ -35,7 +35,7 @@ export default function History({ sessions }: HistoryProps) {
       ) : (
         <div className="space-y-4 md:grid md:grid-cols-2 md:gap-4 md:space-y-0">
           {sortedSessions.map((session) => {
-            const day = WORKOUT_PLAN.find(d => d.id === session.dayId);
+            const day = workoutDays.find(d => d.id === session.dayId);
             return (
               <Card key={session.id} className="border-none shadow-sm overflow-hidden">
                 <CardContent className="p-0">

@@ -14,6 +14,7 @@ export type WorkoutDay = {
   exercises: Exercise[];
   rounds: number;
   restBetweenRounds: number; // in seconds
+  scheduleDays?: number[]; // weekday numbers: 0=Sun, 1=Mon, ..., 6=Sat
 };
 
 export type WorkoutSession = {
