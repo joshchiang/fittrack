@@ -12,7 +12,7 @@ export default function DietTips() {
 
       <section className="space-y-4">
         <h3 className="text-xs font-bold uppercase tracking-widest text-gray-400">核心飲食原則</h3>
-        <div className="space-y-3">
+        <div className="space-y-3 md:grid md:grid-cols-2 md:gap-4 md:space-y-0 lg:grid-cols-3">
           {DIET_PRINCIPLES.map((principle, i) => (
             <Card key={i} className="border-none shadow-sm">
               <CardContent className="p-4 flex gap-4">

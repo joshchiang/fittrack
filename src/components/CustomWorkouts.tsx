@@ -384,7 +384,7 @@ export default function CustomWorkouts({ customDays, onRefresh, onStartWorkout }
                 <p className="text-gray-400">尚無自訂菜單，點擊右上角新增</p>
               </div>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-3 md:grid md:grid-cols-2 md:gap-4 md:space-y-0">
                 {customDays.map((day) => (
                   <Card key={day.id} className="border-none shadow-sm">
                     <CardContent className="p-4">

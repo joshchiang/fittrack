@@ -48,7 +48,7 @@ export default function LoginPage({ onLoginSuccess }: LoginPageProps) {
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
-        className="w-full max-w-sm"
+        className="w-full max-w-sm md:max-w-md"
       >
         <div className="text-center mb-8">
           <div className="w-16 h-16 bg-black rounded-2xl flex items-center justify-center mx-auto mb-4">

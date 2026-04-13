@@ -33,7 +33,7 @@ export default function History({ sessions }: HistoryProps) {
           <p className="text-gray-400">尚無紀錄，開始你的第一次訓練吧！</p>
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-4 md:grid md:grid-cols-2 md:gap-4 md:space-y-0">
           {sortedSessions.map((session) => {
             const day = WORKOUT_PLAN.find(d => d.id === session.dayId);
             return (

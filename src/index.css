@@ -128,3 +128,12 @@
     @apply font-sans;
     }
 }
+
+/* Landscape & tablet optimizations */
+@media (orientation: landscape) and (max-height: 500px) {
+  /* Compact nav in phone landscape */
+  nav { padding-top: 0.25rem !important; padding-bottom: 0.25rem !important; }
+  nav svg { width: 1.25rem; height: 1.25rem; }
+  /* Reduce workout mode padding */
+  main { padding: 1rem !important; }
+}

@@ -48,7 +48,7 @@ export default function Dashboard({ onStartWorkout, sessions }: DashboardProps) 
           </Badge>
         </div>
 
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <Card className="bg-white border-none shadow-sm">
             <CardContent className="p-4 flex flex-col items-center justify-center text-center">
               <Trophy className="w-6 h-6 mb-2 text-yellow-500" />
@@ -130,7 +130,7 @@ export default function Dashboard({ onStartWorkout, sessions }: DashboardProps) 
 
       <section>
         <h3 className="text-xs font-bold uppercase tracking-widest text-gray-400 mb-3">所有訓練計畫</h3>
-        <div className="space-y-3">
+        <div className="space-y-3 md:grid md:grid-cols-2 md:gap-4 md:space-y-0 lg:grid-cols-3">
           {WORKOUT_PLAN.map((day) => (
             <Card key={day.id} className="border-none shadow-sm hover:shadow-md transition-shadow cursor-pointer" onClick={() => onStartWorkout(day.id)}>
               <CardContent className="p-4 flex items-center justify-between">

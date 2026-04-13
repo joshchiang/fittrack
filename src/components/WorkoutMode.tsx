@@ -136,7 +136,7 @@ export default function WorkoutMode({ day, onCancel, onComplete }: WorkoutModePr
         <Progress value={progress} className="h-1.5" />
       </div>
 
-      <main className="flex-1 flex flex-col items-center justify-center p-8 text-center">
+      <main className="flex-1 flex flex-col items-center justify-center p-8 text-center md:flex-row md:gap-12 md:text-left">
         <AnimatePresence mode="wait">
           {isResting ? (
             <motion.div
@@ -243,14 +243,14 @@ export default function WorkoutMode({ day, onCancel, onComplete }: WorkoutModePr
         </AnimatePresence>
       </main>
 
-      <footer className="p-8 border-t border-gray-100 flex justify-between items-center text-gray-400">
+      <footer className="p-4 md:p-8 border-t border-gray-100 flex justify-between items-center text-gray-400">
         <div className="flex flex-col">
           <span className="text-[10px] font-bold uppercase tracking-widest">總時間</span>
           <span className="font-mono font-bold text-black">{formatTime(totalTime)}</span>
         </div>
         <div className="flex flex-col items-end">
           <span className="text-[10px] font-bold uppercase tracking-widest">下一組</span>
-          <span className="font-bold text-black truncate max-w-[150px]">
+          <span className="font-bold text-black truncate max-w-[150px] md:max-w-[300px]">
             {currentExerciseIndex < day.exercises.length - 1 
               ? day.exercises[currentExerciseIndex + 1].name 
               : (currentRound < day.rounds ? "休息時間" : "完成訓練")}

@@ -101,9 +101,9 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F5F5F5] font-sans text-[#1A1A1A] pb-20">
+    <div className="min-h-screen bg-[#F5F5F5] font-sans text-[#1A1A1A] pb-16 md:pb-20">
       <header className="bg-white border-b border-gray-200 px-6 py-4 sticky top-0 z-10">
-        <div className="max-w-md mx-auto flex justify-between items-center">
+        <div className="max-w-md md:max-w-2xl lg:max-w-4xl mx-auto flex justify-between items-center">
           <h1 className="text-xl font-bold tracking-tight flex items-center gap-2">
             <div className="w-8 h-8 bg-black rounded-lg flex items-center justify-center">
               <Dumbbell className="text-white w-5 h-5" />
@@ -116,7 +116,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className="max-w-md mx-auto p-6">
+      <main className="max-w-md md:max-w-2xl lg:max-w-4xl mx-auto p-6">
         <AnimatePresence mode="wait">
           {activeTab === 'home' && (
             <motion.div
@@ -168,8 +168,8 @@ export default function App() {
         </AnimatePresence>
       </main>
 
-      <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 px-6 py-3 z-20">
-        <div className="max-w-md mx-auto flex justify-around items-center">
+      <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 px-6 py-2 md:py-3 z-20">
+        <div className="max-w-md md:max-w-2xl lg:max-w-4xl mx-auto flex justify-around items-center">
           <NavButton 
             active={activeTab === 'home'} 
             onClick={() => setActiveTab('home')}
